@@ -2,21 +2,29 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{userId} {
+      // السماح بالقراءة فقط للمستخدم
       allow read: if request.auth != null && request.auth.uid == userId;
+
+      // السماح بالإنشاء للمالك فقط وضمان أن الحقول المالية صفر
       allow create: if request.auth.uid == userId
-                    // نمنع المستخدم من تعديل الحقول المالية (balance, pendingBalance) 
-                    // لأنها تُعدل فقط من الخادم الخلفي (Render/backend).
                     && request.resource.data.balance == 0 
-                    && request.resource.data.pendingBalance == 0; 
-      
-      // نسمح بالتعديل فقط إذا لم يتم تغيير الحقول المالية الحساسة
+                    && request.resource.data.pendingBalance == 0
+                    && request.resource.data.adsWatchedToday == 0
+                    && request.resource.data.baridiMob is string;
+
+      // السماح بالتعديل فقط إذا لم يقم المستخدم بتغيير الأرصدة أو المشاهدات اليومية
+      // يتم حماية الحقول المالية من التعديل المباشر
       allow update: if request.auth.uid == userId && 
                     !('balance' in request.resource.data || 
                       'pendingBalance' in request.resource.data || 
                       'adsWatchedToday' in request.resource.data);
     }
-    // لا يمكن للمستخدمين العاديين الوصول إلى سجلات الأرباح والسحب
-    match /{document=**} {
+    
+    // منع الوصول للمستخدم العادي إلى سجلات الأرباح والسحب
+    match /earnings/{document} {
+      allow read, write: if false; 
+    }
+    match /withdrawals/{document} {
       allow read, write: if false; 
     }
   }

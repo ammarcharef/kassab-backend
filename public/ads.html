@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مشاهدة الإعلانات - Kassab</title>
+    <style>
+        body { font-family: 'Arial', sans-serif; background-color: #e6e9f0; padding: 20px; text-align: right; }
+        .header { background-color: #3f51b5; color: white; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+        .nav-button { background-color: #ff9800; color: white; padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; margin-right: 10px; }
+        .ad-container { background-color: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); }
+        .ad-button { background-color: #4CAF50; color: white; padding: 12px 25px; border: none; border-radius: 5px; cursor: pointer; margin-top: 15px; font-size: 1.1em; }
+        .ad-button:disabled { background-color: #9E9E9E; cursor: not-allowed; }
+        .info-card { background-color: #fff; padding: 15px; border-radius: 6px; border-right: 5px solid #007bff; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>مرحباً بك في Kassab</h1>
+        <div>
+            <button class="nav-button" onclick="window.location.href='withdraw.html'">طلب سحب</button>
+            <button class="nav-button" onclick="logout()" style="background-color: #f44336;">تسجيل الخروج</button>
+        </div>
+    </div>
+
+    <div class="info-card">
+        <p>💰 رصيدك المتاح للسحب (بعد 15 يوماً): <strong id="user-balance">...</strong> د.ج</p>
+        <p>⏳ رصيدك المعلق (سيتحرر قريباً): <strong id="pending-balance">...</strong> د.ج</p>
+        <p>🔗 كود الإحالة الخاص بك: <strong id="referral-code">...</strong></p>
+        <p>👁️ الإعلانات المشاهدة اليوم: <strong id="ads-watched">0</strong> / 10</p>
+    </div>
+    
+    <h2>الإعلانات المتاحة اليوم</h2>
+    <div class="ad-container">
+        <h3>إعلان رقم 1: شاهد لتربح 20 د.ج</h3>
+        <p>مدة الإعلان: 30 ثانية</p>
+        <button class="ad-button" id="ad-btn-1" onclick="watchAd('ad1', event)">مشاهدة الإعلان</button>
+    </div>
+    <div class="ad-container">
+        <h3>إعلان رقم 2: شاهد لتربح 20 د.ج</h3>
+        <p>مدة الإعلان: 30 ثانية</p>
+        <button class="ad-button" id="ad-btn-2" onclick="watchAd('ad2', event)">مشاهدة الإعلان</button>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+    
+    <script>
+        // 🚨 يجب استبدال هذه القيم بقيم مشروعك الحقيقية
+        const firebaseConfig = {
+            apiKey: "AIzaSyCrSxyXF-PPA3XDtyyCjUQwcpEUiG-aTv8", 
+            authDomain: "kassab-9e808.firebaseapp.com",
+            projectId: "kassab-9e808",
+            storageBucket: "kassab-9e808.firebasestorage.app",
+            messagingSenderId: "109232162611",
+            appId: "1:109232162611:web:0f41e996c7876041c1e046",
+            measurementId: "G-7RWZ9NHQCP" 
+        };
+        const app = firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        // 🚨 الرابط العام لخادم Render الخاص بك (استبدل بالرابط الحقيقي)
+        const RENDER_BACKEND_URL = 'YOUR_RENDER_URL';
+        
+        let maxAds = 10;
+        let adsWatched = 0;
+
+        auth.onAuthStateChanged(user => {
+            if (user) { loadUserData(user.uid); } else { window.location.href = "index.html"; }
+        });
+
+        async function loadUserData(userId) {
+            try {
+                const doc = await db.collection("users").doc(userId).get();
+                if (doc.exists) {
+                    const data = doc.data();
+                    adsWatched = data.adsWatchedToday || 0;
+                    document.getElementById('user-balance').textContent = (data.balance || 0).toFixed(2);
+                    document.getElementById('pending-balance').textContent = (data.pendingBalance || 0).toFixed(2);
+                    document.getElementById('referral-code').textContent = data.referralCode;
+                    document.getElementById('ads-watched').textContent = `${adsWatched} / ${maxAds}`;
+
+                    if (adsWatched >= maxAds) {
+                        document.getElementById('ad-btn-1').disabled = true;
+                        document.getElementById('ad-btn-2').disabled = true;
+                        document.getElementById('ad-btn-1').textContent = 'وصلت للحد اليومي';
+                        document.getElementById('ad-btn-2').textContent = 'وصلت للحد اليومي';
+                    }
+                }
+            } catch(e) { console.error("Error loading user data:", e); }
+        }
+        
+        function logout() {
+            auth.signOut().then(() => { window.location.href = "index.html"; }).catch((error) => { console.error("Logout error:", error); });
+        }
+
+        async function watchAd(adId, event) {
+            const user = auth.currentUser;
+            if (!user || adsWatched >= maxAds) return;
+            
+            const adButton = event.target;
+            adButton.disabled = true;
+            adButton.textContent = "جاري المعالجة (الخادم الآمن)...";
+            
+            const userToken = await user.getIdToken(); 
+
+            try {
+                const response = await fetch(`${RENDER_BACKEND_URL}/api/watch-ad`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: user.uid, userToken: userToken }),
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert(result.message);
+                    loadUserData(user.uid); 
+                } else {
+                    alert(`فشل: ${result.message}`);
+                }
+
+            } catch (error) {
+                alert(`خطأ في الاتصال بالخادم: ${error.message}`);
+                console.error(error);
+            } finally {
+                if (adsWatched < maxAds) { adButton.disabled = false; adButton.textContent = "مشاهدة الإعلان"; }
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>طلب سحب - Kassab</title>
+    <style>
+        body { font-family: 'Arial', sans-serif; background-color: #e6e9f0; padding: 20px; text-align: right; }
+        .header { background-color: #3f51b5; color: white; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+        .form-card { background-color: #fff; padding: 25px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); max-width: 500px; margin: 20px auto; }
+        input, button { width: 100%; padding: 10px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>طلب سحب الأموال</h1>
+        <button onclick="window.location.href='ads.html'">العودة للإعلانات</button>
+    </div>
+
+    <div class="form-card">
+        <p>💰 رصيدك المتاح للسحب: <strong id="user-balance">0.00 د.ج</strong></p>
+        <p>⏳ رصيدك المعلق (يستحق بعد 15 يوماً): <strong id="pending-balance">0.00 د.ج</strong></p>
+        <hr>
+        
+        <form id="withdraw-form">
+            <label for="amount">أدخل المبلغ المراد سحبه (يجب أن لا يتجاوز رصيدك المتاح):</label>
+            <input type="number" id="amount" required min="100" placeholder="الحد الأدنى للسحب هو 100 د.ج">
+            <button type="submit">إرسال طلب السحب</button>
+            <p id="message" style="color:red; margin-top:15px; text-align:center;"></p>
+        </form>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+    
+    <script>
+        // 🚨 يجب نسخ ولصق إعدادات firebaseConfig من index.html هنا أيضاً
+        const firebaseConfig = {
+            apiKey: "AIzaSyCrSxyXF-PPA3XDtyyCjUQwcpEUiG-aTv8", 
+            authDomain: "kassab-9e808.firebaseapp.com",
+            projectId: "kassab-9e808",
+            storageBucket: "kassab-9e808.firebasestorage.app",
+            messagingSenderId: "109232162611",
+            appId: "1:109232162611:web:0f41e996c7876041c1e046",
+            measurementId: "G-7RWZ9NHQCP" 
+        };
+        
+        const app = firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        let availableBalance = 0;
+        let baridiMobNumber = '';
+
+        auth.onAuthStateChanged(user => {
+            if (user) { loadUserData(user.uid); } else { window.location.href = "index.html"; }
+        });
+
+        async function loadUserData(userId) {
+            const doc = await db.collection("users").doc(userId).get();
+            if (doc.exists) {
+                const data = doc.data();
+                availableBalance = data.balance || 0;
+                baridiMobNumber = data.baridiMob;
+                document.getElementById('user-balance').textContent = `${availableBalance.toFixed(2)} د.ج`;
+                document.getElementById('pending-balance').textContent = `${(data.pendingBalance || 0).toFixed(2)} د.ج`;
+            }
+        }
+
+        document.getElementById('withdraw-form').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const requestedAmount = parseFloat(document.getElementById('amount').value);
+            const messageElement = document.getElementById('message');
+            messageElement.style.color = 'red';
+
+            if (requestedAmount < 100) { messageElement.textContent = "الحد الأدنى للسحب هو 100 د.ج."; return; }
+            if (requestedAmount > availableBalance) { messageElement.textContent = "المبلغ المطلوب يتجاوز رصيدك المتاح."; return; }
+            if (!baridiMobNumber) { messageElement.textContent = "خطأ: لم يتم تسجيل رقم بريدي موب الخاص بك بشكل صحيح."; return; }
+
+            // خصم المبلغ من الرصيد المتاح (Transaction آمنة)
+            try {
+                await db.runTransaction(async (transaction) => {
+                    const userRef = db.collection('users').doc(auth.currentUser.uid);
+                    const userDoc = await transaction.get(userRef);
+                    const currentBalance = userDoc.data().balance;
+
+                    if (currentBalance < requestedAmount) { throw new Error("رصيدك غير كافٍ."); }
+
+                    // 1. إنشاء سجل طلب السحب
+                    const withdrawalRef = db.collection("withdrawals").doc();
+                    transaction.set(withdrawalRef, {
+                        userId: auth.currentUser.uid,
+                        amount: requestedAmount,
+                        baridiMob: baridiMobNumber,
+                        status: 'requested', 
+                        requestedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+
+                    // 2. خصم الرصيد المتاح
+                    transaction.update(userRef, {
+                        balance: currentBalance - requestedAmount
+                    });
+                });
+                
+                messageElement.style.color = 'green';
+                messageElement.textContent = "تم إرسال طلب السحب بنجاح! ستتم معالجته يدوياً قريباً.";
+                loadUserData(auth.currentUser.uid);
+
+            } catch (error) {
+                messageElement.textContent = "حدث خطأ في إرسال الطلب: " + (error.message || 'فشل Transaction');
+            }
+        });
+    </script>
+</body>
+</html>
