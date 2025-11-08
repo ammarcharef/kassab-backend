@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth.uid == userId
+                    // نمنع المستخدم من تعديل الحقول المالية (balance, pendingBalance) 
+                    // لأنها تُعدل فقط من الخادم الخلفي (Render/backend).
+                    && request.resource.data.balance == 0 
+                    && request.resource.data.pendingBalance == 0; 
+      
+      // نسمح بالتعديل فقط إذا لم يتم تغيير الحقول المالية الحساسة
+      allow update: if request.auth.uid == userId && 
+                    !('balance' in request.resource.data || 
+                      'pendingBalance' in request.resource.data || 
+                      'adsWatchedToday' in request.resource.data);
+    }
+    // لا يمكن للمستخدمين العاديين الوصول إلى سجلات الأرباح والسحب
+    match /{document=**} {
+      allow read, write: if false; 
+    }
+  }
+}
